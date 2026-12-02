@@ -42,6 +42,8 @@ const amountText = ref('');
 const note = ref('');
 const amount = computed(() => parseAmount(amountText.value));
 const amountError = computed(() => (amountText.value.trim() && !amount.value ? 'Montant invalide : écris seulement des chiffres, ex. 2 500.' : null));
+// Mes comptes (déclarés AVANT le QR : le calcul du QR les lit dès l'ouverture de la page)
+const aliases = ref<Alias[] | null>(null);
 const link = computed(() => payLink(profile.value?.username ?? '', amount.value, note.value));
 
 /**
@@ -84,7 +86,6 @@ watchEffect(async (onCleanup) => {
 });
 
 // Sans compte visible, l'affiche ne sert à rien : on prévient
-const aliases = ref<Alias[] | null>(null);
 const visibleCount = computed(() => aliases.value?.filter((a) => a.visible).length ?? 0);
 onMounted(() => {
   api.listMyAliases().then((l) => (aliases.value = l)).catch(() => (aliases.value = []));
