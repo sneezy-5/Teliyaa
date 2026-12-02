@@ -68,14 +68,20 @@ async function payWith(providerId: string, alias: PublicAlias | null = usedAlias
     await openPayLink(alias.pay_link!);
     return;
   }
-  const { result, copied } = await quickPay(alias, providerId);
+  const { result, copied, text } = await quickPay(alias, providerId);
+  copiedText.value = text;
   const message = payMessage(result, copied, getProvider(providerId).name);
   if (message) toast(message);
 }
 
-/** L'alias a pu être écrasé dans le presse-papiers entre-temps : on le recopie */
+/** Ce qui a été copié : le numéro (même opérateur) ou l'alias PI-SPI */
+const copiedText = ref<string | null>(null);
+const copiedIsNumber = computed(() => Boolean(copiedText.value && usedAlias.value && copiedText.value !== usedAlias.value.value));
+
+/** Le presse-papiers a pu être écrasé entre-temps : on recopie la même chose */
 async function recopy() {
-  if (usedAlias.value) toast((await copyText(usedAlias.value.value)) ? 'Alias recopié' : 'Copie impossible, recopie-le à la main');
+  const text = copiedText.value ?? usedAlias.value?.value;
+  if (text) toast((await copyText(text)) ? 'Recopié' : 'Copie impossible, recopie-le à la main');
 }
 
 async function declare() {
@@ -116,8 +122,14 @@ async function declare() {
     <template v-else>
       <!-- v1 : simple rappel de ce qui a été copié -->
       <p v-if="!FEATURES.paymentDeclarations && usedAlias" class="note ok" role="status">
-        Alias copié : <strong>{{ aliasDisplayName(usedAlias) }} · {{ showValue(usedAlias) }}</strong>. Colle-le dans ton app, entre
-        {{ amount ? formatAmount(amount) : 'le montant' }} et valide.
+        <template v-if="copiedIsNumber">
+          Numéro copié : <strong>{{ aliasDisplayName(usedAlias) }} · {{ copiedText }}</strong>. Dans {{ usedProvider ? getProvider(usedProvider).name : 'ton app' }},
+          touche « Envoyer », colle le numéro, entre {{ amount ? formatAmount(amount) : 'le montant' }} et valide.
+        </template>
+        <template v-else>
+          Alias copié : <strong>{{ aliasDisplayName(usedAlias) }} · {{ showValue(usedAlias) }}</strong>. Colle-le dans ton app, entre
+          {{ amount ? formatAmount(amount) : 'le montant' }} et valide.
+        </template>
         <span style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px">
           <button type="button" class="btn secondary" style="width: auto; flex: 1" @click="recopy">Recopier</button>
           <button v-if="usedProvider" type="button" class="btn secondary" style="width: auto; flex: 1" @click="payWith(usedProvider)">

@@ -60,9 +60,27 @@ export function aliasFor(aliases: PublicAlias[], myApp: string): PublicAlias | n
  * Copie l'alias puis ouvre l'app, dans le même geste (sinon le téléphone bloque l'ouverture).
  * `unsupported` = l'app ne peut pas être ouverte automatiquement ici : l'alias est quand même copié.
  */
-export async function quickPay(alias: PublicAlias, myApp: string): Promise<{ result: OpenResult; copied: boolean }> {
-  // La copie prend quelques millisecondes : on l'attend pour que l'alias soit prêt à coller dans l'app.
-  const copied = await copyText(alias.value);
+export async function quickPay(alias: PublicAlias, myApp: string): Promise<{ result: OpenResult; copied: boolean; text: string }> {
+  // La copie prend quelques millisecondes : on l'attend pour que ce soit prêt à coller dans l'app.
+  const text = copyValueFor(alias, myApp);
+  const copied = await copyText(text);
   const result = await openProviderApp(getProvider(myApp));
-  return { result, copied };
+  return { result, copied, text };
 }
+
+/**
+ * Ce qu'on copie pour payer ce compte avec mon app :
+ * - même opérateur (compte Wave payé avec Wave…) : son NUMÉRO, comme pour un transfert normal dans l'app,
+ *   sans l'indicatif (0701020304) : c'est ce que les apps attendent dans « Envoyer » ;
+ * - sinon : l'alias PI-SPI (transfert entre opérateurs).
+ */
+export function copyValueFor(alias: PublicAlias, myApp: string): string {
+  if (alias.provider_id === myApp) {
+    const phone = alias.account_phone || (alias.alias_type === 'phone' ? alias.value : null);
+    if (phone) return localNumber(phone);
+  }
+  return alias.value;
+}
+
+/** +2250701020304 → 0701020304 (indicatifs UEMOA) */
+export const localNumber = (phone: string) => phone.replace(/\s/g, '').replace(/^\+(225|221|223|226|227|228|229|245)/, '');
