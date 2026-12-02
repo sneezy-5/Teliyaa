@@ -1,6 +1,6 @@
 # Build Android de Teliyaa sur Codemagic (pas besoin d'Android Studio).
 # Avant le premier build : Codemagic → Team settings → Code signing identities → Android keystores
-# → ajouter la clé avec la référence « teliyaa_keystore ».
+# → ajouter la clé avec la référence « teliyaa ».
 workflows:
   android-release:
     name: Teliyaa Android
@@ -10,7 +10,7 @@ workflows:
       node: 22
       java: 21
       android_signing:
-        - teliyaa_keystore
+        - teliyaa
       vars:
         VITE_API_URL: https://teliyaa.com
         VITE_PUBLIC_URL: https://teliyaa.com
