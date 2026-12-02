@@ -1,0 +1,34 @@
+# Build Android de Teliyaa sur Codemagic (pas besoin d'Android Studio).
+# Avant le premier build : Codemagic → Team settings → Code signing identities → Android keystores
+# → ajouter la clé avec la référence « teliyaa_keystore ».
+workflows:
+  android-release:
+    name: Teliyaa Android
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      node: 22
+      java: 21
+      android_signing:
+        - teliyaa_keystore
+      vars:
+        VITE_API_URL: https://teliyaa.com
+        VITE_PUBLIC_URL: https://teliyaa.com
+    triggering:
+      events:
+        - tag            # un build à chaque tag git (ex. v1.0.0) ; sinon lancer à la main
+    scripts:
+      - name: Installer les dépendances
+        script: npm ci
+      - name: Vérifier et construire l'app web
+        script: npm run build
+      - name: Copier dans le projet Android
+        script: npx cap sync android
+      - name: Construire l'AAB (Play Store) et l'APK (testeurs)
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew bundleRelease assembleRelease
+    artifacts:
+      - android/app/build/outputs/bundle/release/*.aab
+      - android/app/build/outputs/apk/release/*.apk
