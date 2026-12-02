@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { api } from '../lib/api';
 import { FEATURES } from '../lib/features';
 import { formatAmount, formatPhone } from '../lib/format';
+import { copyText } from '../lib/links';
 import { aliasDisplayName, getProvider, isPayerApp, PAYER_APPS } from '../lib/providers';
 import { aliasFor, payMessage, preferredApp, quickPay, rememberApp } from '../lib/quickPay';
 import { toast } from '../lib/toast';
@@ -64,6 +65,11 @@ async function payWith(providerId: string, alias: PublicAlias | null = usedAlias
   if (message) toast(message);
 }
 
+/** L'alias a pu être écrasé dans le presse-papiers entre-temps : on le recopie */
+async function recopy() {
+  if (usedAlias.value) toast((await copyText(usedAlias.value.value)) ? 'Alias recopié' : 'Copie impossible, recopie-le à la main');
+}
+
 async function declare() {
   const value = props.amount ?? Number(freeAmount.value.replace(/\D/g, ''));
   if (!value || value <= 0) return (error.value = 'Indique le montant que tu as envoyé.');
@@ -104,6 +110,12 @@ async function declare() {
       <p v-if="!FEATURES.paymentDeclarations && usedAlias" class="note ok" role="status">
         Alias copié : <strong>{{ aliasDisplayName(usedAlias) }} · {{ showValue(usedAlias) }}</strong>. Colle-le dans ton app, entre
         {{ amount ? formatAmount(amount) : 'le montant' }} et valide.
+        <span style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px">
+          <button type="button" class="btn secondary" style="width: auto; flex: 1" @click="recopy">Recopier</button>
+          <button v-if="usedProvider" type="button" class="btn secondary" style="width: auto; flex: 1" @click="payWith(usedProvider)">
+            Rouvrir {{ getProvider(usedProvider).name }}
+          </button>
+        </span>
       </p>
 
       <!-- Retour de l'app : on demande si c'est fait -->

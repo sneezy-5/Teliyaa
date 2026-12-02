@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { formatPhone } from '../lib/format';
 import { copyText } from '../lib/links';
+import { isPaymentAddress } from '../lib/pispiQr';
 import { aliasDisplayName, getProvider, logoUrl } from '../lib/providers';
 import { toast } from '../lib/toast';
 import type { PublicAlias } from '../lib/types';
@@ -32,7 +33,8 @@ const subtitle = computed(() => {
   const named = Boolean(props.alias.name?.trim());
   if (props.alias.provider_id === 'bank') return named && props.alias.label?.trim() ? props.alias.label : 'Banque';
   if (named) return provider.value.name;
-  return props.alias.alias_type === 'phone' ? 'Numéro' : 'Alias';
+  if (props.alias.alias_type === 'phone') return 'Numéro';
+  return isPaymentAddress(props.alias.value) ? 'Adresse de paiement PI-SPI' : 'Alias';
 });
 const value = computed(() => (props.alias.alias_type === 'phone' ? formatPhone(props.alias.value) : props.alias.value));
 /** Numéro du compte, seulement s'il n'est pas déjà l'alias affiché */

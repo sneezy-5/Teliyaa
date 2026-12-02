@@ -6,7 +6,9 @@ import TopBar from '../components/TopBar.vue';
 import { api } from '../lib/api';
 import { formatAmount, parseAmount } from '../lib/format';
 import { copyText, payLink, prettyLink, shareText } from '../lib/links';
+import { buildPispiQr, countryFromPhone, isPaymentAddress } from '../lib/pispiQr';
 import { POSTER_APPS, posterPng, shareOrSavePng } from '../lib/poster';
+import { aliasDisplayName } from '../lib/providers';
 import { session } from '../lib/session';
 import { toast } from '../lib/toast';
 import type { Alias } from '../lib/types';
@@ -42,11 +44,37 @@ const amount = computed(() => parseAmount(amountText.value));
 const amountError = computed(() => (amountText.value.trim() && !amount.value ? 'Montant invalide : écris seulement des chiffres, ex. 2 500.' : null));
 const link = computed(() => payLink(profile.value?.username ?? '', amount.value, note.value));
 
+/**
+ * QR officiel PI-SPI : scanné directement par l'app de toute banque ou wallet (adresse + montant remplis).
+ * Possible seulement avec une adresse de paiement PI-SPI (36 caractères) parmi mes comptes visibles.
+ */
+const addresses = computed(() =>
+  (aliases.value ?? []).filter((a) => a.visible && a.alias_type === 'address' && isPaymentAddress(a.value)).sort((a, b) => Number(b.is_primary) - Number(a.is_primary))
+);
+const addressId = ref<string | null>(null);
+const chosenAddress = computed(() => addresses.value.find((a) => a.id === addressId.value) ?? addresses.value[0] ?? null);
+const qrMode = ref<'pispi' | 'link'>('pispi');
+const officialText = computed(() => {
+  if (qrMode.value !== 'pispi' || !chosenAddress.value) return null;
+  try {
+    return buildPispiQr({
+      address: chosenAddress.value.value,
+      country: countryFromPhone(profile.value?.phone),
+      amount: amount.value,
+      reference: note.value,
+      channel: '000'
+    });
+  } catch {
+    return null;
+  }
+});
+const official = computed(() => Boolean(officialText.value));
+
 const qr = ref<string | null>(null);
 watchEffect(async (onCleanup) => {
   let alive = true;
   onCleanup(() => (alive = false));
-  const value = link.value;
+  const value = officialText.value ?? link.value;
   try {
     const url = await QRCode.toDataURL(value, { margin: 1, width: 480, color: { dark: '#111827', light: '#FFFFFF' } });
     if (alive) qr.value = url;
@@ -67,7 +95,14 @@ async function saveImage() {
   if (!profile.value) return;
   busy.value = true;
   try {
-    const png = await posterPng({ name: shopName.value.trim(), link: link.value, amount: amount.value, note: note.value.trim() });
+    const png = await posterPng({
+      name: shopName.value.trim(),
+      link: link.value,
+      amount: amount.value,
+      note: note.value.trim(),
+      qrText: officialText.value ?? undefined,
+      official: official.value
+    });
     const how = await shareOrSavePng(png, `${profile.value.username}-affiche.png`, 'Payez-moi avec Wave, Orange Money, MTN ou Moov :');
     if (how === 'saved') toast('Affiche enregistrée');
   } catch (e) {
@@ -155,12 +190,43 @@ const copyLink = async () => toast((await copyText(link.value)) ? 'Lien copié' 
     <p v-if="amountError" class="error">{{ amountError }}</p>
     <small v-else class="muted">Sans prix, le client tape le montant lui-même. Avec un prix, fais une affiche par article ou par formule.</small>
 
+    <!-- Quel QR sur l'affiche -->
+    <div class="field">
+      <span>QR de l'affiche</span>
+      <div class="grid2">
+        <button type="button" :class="['btn', { secondary: qrMode !== 'pispi' }]" @click="qrMode = 'pispi'">QR officiel PI-SPI</button>
+        <button type="button" :class="['btn', { secondary: qrMode !== 'link' }]" @click="qrMode = 'link'">Lien Teliyaa</button>
+      </div>
+    </div>
+    <template v-if="qrMode === 'pispi'">
+      <RouterLink v-if="aliases && addresses.length === 0" to="/aliases/new" class="note info">
+        <Icon name="qr" />
+        <span>
+          <strong>Ajoute ton adresse de paiement PI-SPI</strong> (36 caractères, ex. 3f2a9c1e-…), à copier dans ton app bancaire ou ton wallet,
+          rubrique PI-SPI. Le QR officiel sera alors scanné par toutes les apps, avec le montant déjà rempli.
+        </span>
+      </RouterLink>
+      <template v-else-if="addresses.length">
+        <label v-if="addresses.length > 1" class="field">
+          <span>Compte qui reçoit</span>
+          <select :value="chosenAddress?.id" @change="addressId = ($event.target as HTMLSelectElement).value">
+            <option v-for="a in addresses" :key="a.id" :value="a.id">{{ aliasDisplayName(a) }}</option>
+          </select>
+        </label>
+        <small class="muted">
+          Le client scanne avec l'app de sa banque ou son wallet : ton adresse{{ amount ? ' et le montant sont' : ' est' }} déjà rempli{{ amount ? 's' : 'e' }}.
+          Teste-le une fois avec ton propre téléphone avant d'imprimer.
+        </small>
+      </template>
+    </template>
+    <small v-else class="muted">Le lien s'ouvre avec n'importe quel appareil photo et montre tous tes comptes.</small>
+
     <!-- Aperçu (c'est aussi ce qui s'imprime) -->
     <div class="poster" aria-label="Aperçu de l'affiche">
       <div class="poster-inner">
         <span class="poster-brand"><img :src="logoUrl" alt="" width="22" height="22" /> Teliyaa</span>
         <strong class="poster-name">{{ shopName.trim() || profile.full_name }}</strong>
-        <span class="muted">Scanne pour me payer</span>
+        <span class="muted">{{ official ? 'Scanne avec ton app de paiement' : 'Scanne pour me payer' }}</span>
         <img v-if="qr" :src="qr" alt="QR code de paiement" class="poster-qr" width="200" height="200" />
         <div v-else class="qr-placeholder" />
         <template v-if="amount">
@@ -171,7 +237,7 @@ const copyLink = async () => toast((await copyText(link.value)) ? 'Lien copié' 
         <span class="poster-apps">
           <span v-for="a in POSTER_APPS" :key="a.label" class="poster-app" :style="{ '--c1': a.c1, '--c2': a.c2, '--ink-card': a.ink }">{{ a.label }}</span>
         </span>
-        <span class="poster-link">{{ prettyLink(link) }}</span>
+        <span class="poster-link">{{ official ? `QR PI-SPI officiel · ou ouvre ${prettyLink(link)}` : prettyLink(link) }}</span>
       </div>
       <p class="poster-foot">L'argent arrive directement sur mon compte · Pas besoin de compte Teliyaa pour payer</p>
     </div>

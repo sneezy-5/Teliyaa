@@ -47,6 +47,11 @@ export async function refreshProfile() {
 
 export const session = readonly(state);
 
+/** Met à jour la visibilité du profil en mémoire (après un changement dans « Qui peut voir mon profil »). */
+export function setProfileVisibility(visibility: Profile['visibility']) {
+  if (state.profile) state.profile = { ...state.profile, visibility };
+}
+
 /** Le PIN vient d'être tapé ou créé : le serveur donne maintenant accès aux données. */
 export function markPinOk() {
   if (state.user) state.user = { ...state.user, has_pin: true, pin_ok: true };

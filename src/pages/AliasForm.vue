@@ -12,6 +12,7 @@ import { parseAliasInput } from '../lib/aliasInput';
 import { BANKS_CI, isKnownBank } from '../lib/banks';
 import { countryCodeOf } from '../lib/contacts';
 import { formatPhone } from '../lib/format';
+import { isPaymentAddress } from '../lib/pispiQr';
 import { getProvider, PROVIDERS } from '../lib/providers';
 import { session } from '../lib/session';
 import type { Alias } from '../lib/types';
@@ -218,6 +219,10 @@ async function remove() {
         Utiliser mon numéro {{ formatPhone(myPhone) }}
       </button>
       <small class="muted">Tu le trouves dans l'app {{ appName }}, rubrique PI-SPI. C'est souvent ton numéro de téléphone.</small>
+      <small v-if="isPaymentAddress(aliasText)" class="muted ok-text">✓ Adresse de paiement PI-SPI : Teliyaa pourra créer ton QR officiel, scanné par toutes les apps.</small>
+      <small v-else class="muted">
+        Astuce : ajoute aussi ton <strong>adresse de paiement</strong> (36 caractères, ex. 3f2a9c1e-…) pour avoir un QR officiel PI-SPI.
+      </small>
 
       <!-- Numéro rattaché à ce compte Wave, Orange Money… -->
       <template v-if="isWallet">

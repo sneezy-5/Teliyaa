@@ -13,6 +13,10 @@ export interface PosterInput {
   link: string;
   amount: number | null;
   note: string;
+  /** Texte du QR : QR officiel PI-SPI si fourni, sinon le lien Teliyaa */
+  qrText?: string;
+  /** true = QR officiel PI-SPI (scanné par les apps bancaires et wallets) */
+  official?: boolean;
 }
 
 const W = 1080;
@@ -125,7 +129,7 @@ export async function posterPng(p: PosterInput): Promise<string> {
   // Marque : icône + « Teliyaa »
   const [logo, qr] = await Promise.all([
     loadImage(`${import.meta.env.BASE_URL}icone-512.png`),
-    QRCode.toDataURL(p.link, { margin: 1, width: 600, color: { dark: INK, light: '#FFFFFF' } }).then(loadImage)
+    QRCode.toDataURL(p.qrText || p.link, { margin: 1, width: 600, color: { dark: INK, light: '#FFFFFF' } }).then(loadImage)
   ]);
   g.font = `800 44px ${FONT}`;
   const brandW = g.measureText('Teliyaa').width;
@@ -143,7 +147,7 @@ export async function posterPng(p: PosterInput): Promise<string> {
   g.fillText('Teliyaa', bx + logoSize + (logo ? 14 : 0), 156);
 
   centered(g, p.name || 'Mon commerce', 270, 76, 800, INK);
-  centered(g, 'Scanne pour me payer', 335, 38, 600, MUTED);
+  centered(g, p.official ? 'Scanne avec ton app de paiement' : 'Scanne pour me payer', 335, 38, 600, MUTED);
 
   if (qr) g.drawImage(qr, 240, 380, 600, 600);
 
@@ -158,7 +162,8 @@ export async function posterPng(p: PosterInput): Promise<string> {
   }
   chips(g, next);
 
-  centered(g, prettyLink(p.link), 1360, 30, 600, ACCENT);
+  if (p.official) centered(g, 'QR PI-SPI officiel · ou ouvre ' + prettyLink(p.link), 1360, 28, 600, ACCENT);
+  else centered(g, prettyLink(p.link), 1360, 30, 600, ACCENT);
   centered(g, "L'argent arrive directement sur mon compte", 1462, 30, 600, '#ffffff');
   centered(g, 'Pas besoin de compte Teliyaa pour payer', 1505, 26, 500, 'rgba(255,255,255,0.85)');
 

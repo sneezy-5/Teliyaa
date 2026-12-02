@@ -6,7 +6,7 @@ import Icon from '../components/Icon.vue';
 import Spinner from '../components/Spinner.vue';
 import { api } from '../lib/api';
 import { copyText, prettyLink, profileLink, secretLink, shareText } from '../lib/links';
-import { session } from '../lib/session';
+import { session, setProfileVisibility } from '../lib/session';
 import { DURATIONS, formatUntil } from '../lib/sharing';
 import { toast } from '../lib/toast';
 import type { PublicProfile, ShareDuration, ShareLink, Sharing, Visibility } from '../lib/types';
@@ -33,7 +33,7 @@ async function run(action: () => Promise<Sharing>) {
 
 function apply(s: Sharing) {
   sharing.value = s;
-  if (session.profile) session.profile.visibility = s.visibility;
+  setProfileVisibility(s.visibility);
 }
 
 onMounted(() => run(() => api.getSharing()));

@@ -20,21 +20,31 @@ export type OpenResult = 'opened' | 'store' | 'unsupported';
  */
 export async function openProviderApp(provider: Provider, userAgent = navigator.userAgent): Promise<OpenResult> {
   if (Capacitor.isNativePlatform()) {
-    const target = Capacitor.getPlatform() === 'android' ? provider.androidPackage : provider.iosScheme;
-    if (target) {
-      try {
-        const { completed } = await AppLauncher.openUrl({ url: target });
-        if (completed) return 'opened';
-      } catch {
-        /* app non installée : on propose le store */
-      }
-    }
+    const android = Capacitor.getPlatform() === 'android';
+    const target = android ? provider.androidPackage : provider.iosScheme;
+    if (target && (await launch(target))) return 'opened';
+    // App absente : on ouvre la fiche dans l'app Play Store / App Store, SANS quitter Teliyaa
+    // (window.location chargerait la page du store à l'intérieur de Teliyaa).
+    const stores = android
+      ? [provider.androidPackage && `market://details?id=${provider.androidPackage}`, provider.playStoreUrl]
+      : [provider.appStoreUrl];
+    for (const url of stores) if (url && (await launch(url))) return 'store';
+    return 'unsupported';
   }
 
   const url = providerOpenUrl(provider, userAgent);
   if (!url) return 'unsupported';
   window.location.href = url;
   return 'store';
+}
+
+/** Ouvre une app (nom de paquet Android, lien d'app iPhone) ou un lien externe ; false si rien ne s'ouvre. */
+async function launch(url: string): Promise<boolean> {
+  try {
+    return (await AppLauncher.openUrl({ url })).completed;
+  } catch {
+    return false;
+  }
 }
 
 /** Lien du store selon le téléphone (null sur ordinateur, ou si l'app n'y est pas connue). */
