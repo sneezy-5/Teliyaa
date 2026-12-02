@@ -283,6 +283,7 @@ export const demoApi: Api = {
       name: input.name ?? null,
       account_phone: input.account_phone ?? null,
       account_phone_visible: Boolean(input.account_phone) && input.account_phone_visible === true,
+      pay_link: input.provider_id === 'wave' ? input.pay_link ?? null : null,
       visible: input.visible,
       is_primary: isPrimary
     };

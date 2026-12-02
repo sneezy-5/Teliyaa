@@ -9,6 +9,7 @@ import { copyText, payLink, prettyLink, shareText } from '../lib/links';
 import { buildPispiQr, countryFromPhone, isPaymentAddress } from '../lib/pispiQr';
 import { POSTER_APPS, posterPng, shareOrSavePng } from '../lib/poster';
 import { aliasDisplayName } from '../lib/providers';
+import { waveLinkKind } from '../lib/waveLink';
 import { session } from '../lib/session';
 import { toast } from '../lib/toast';
 import type { Alias } from '../lib/types';
@@ -72,6 +73,22 @@ const officialText = computed(() => {
 });
 const official = computed(() => Boolean(officialText.value));
 
+/** Lien Wave (marchand ou QR perso) d'un compte Wave visible : 2e QR « Avec Wave » sur l'affiche */
+const waveLink = computed(() => (aliases.value ?? []).find((a) => a.visible && a.provider_id === 'wave' && waveLinkKind(a.pay_link))?.pay_link ?? null);
+const waveQr = ref<string | null>(null);
+watchEffect(async (onCleanup) => {
+  let alive = true;
+  onCleanup(() => (alive = false));
+  const value = waveLink.value;
+  if (!value) return (waveQr.value = null);
+  try {
+    const url = await QRCode.toDataURL(value, { margin: 1, width: 480, color: { dark: '#111827', light: '#FFFFFF' } });
+    if (alive) waveQr.value = url;
+  } catch {
+    if (alive) waveQr.value = null;
+  }
+});
+
 const qr = ref<string | null>(null);
 watchEffect(async (onCleanup) => {
   let alive = true;
@@ -102,7 +119,8 @@ async function saveImage() {
       amount: amount.value,
       note: note.value.trim(),
       qrText: officialText.value ?? undefined,
-      official: official.value
+      official: official.value,
+      waveQrText: waveLink.value ?? undefined
     });
     const how = await shareOrSavePng(png, `${profile.value.username}-affiche.png`, 'Payez-moi avec Wave, Orange Money, MTN ou Moov :');
     if (how === 'saved') toast('Affiche enregistrée');
@@ -228,7 +246,17 @@ const copyLink = async () => toast((await copyText(link.value)) ? 'Lien copié' 
         <span class="poster-brand"><img :src="logoUrl" alt="" width="22" height="22" /> Teliyaa</span>
         <strong class="poster-name">{{ shopName.trim() || profile.full_name }}</strong>
         <span class="muted">{{ official ? 'Scanne avec ton app de paiement' : 'Scanne pour me payer' }}</span>
-        <img v-if="qr" :src="qr" alt="QR code de paiement" class="poster-qr" width="200" height="200" />
+        <div v-if="waveQr && qr" style="display: flex; gap: 12px; justify-content: center; text-align: center">
+          <span style="display: grid; gap: 4px">
+            <img :src="waveQr" alt="QR Wave" class="poster-qr" width="140" height="140" style="width: 140px; height: 140px" />
+            <strong style="color: #0b6fc2">Avec Wave</strong>
+          </span>
+          <span style="display: grid; gap: 4px">
+            <img :src="qr" alt="QR code de paiement" class="poster-qr" width="140" height="140" style="width: 140px; height: 140px" />
+            <strong style="color: var(--accent, #4338ca)">{{ official ? 'Banque, Orange, MTN…' : 'Toutes les apps' }}</strong>
+          </span>
+        </div>
+        <img v-else-if="qr" :src="qr" alt="QR code de paiement" class="poster-qr" width="200" height="200" />
         <div v-else class="qr-placeholder" />
         <template v-if="amount">
           <span class="poster-amount">{{ formatAmount(amount) }}</span>

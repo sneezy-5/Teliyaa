@@ -28,6 +28,8 @@ export interface AliasInput {
   account_phone?: string | null;
   /** Afficher ce numéro sur la page de paiement */
   account_phone_visible?: boolean;
+  /** Lien de paiement Wave (compte Wave seulement) */
+  pay_link?: string | null;
   is_primary: boolean;
   visible: boolean;
 }

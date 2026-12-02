@@ -172,6 +172,15 @@ do $$ begin
   alter table aliases add constraint aliases_account_phone_check check (account_phone is null or account_phone ~ '^\+[0-9]{8,15}$');
 exception when duplicate_object then null;
 end $$;
+-- Lien de paiement Wave du compte : lien marchand (pay.wave.com/m/…) ou carte / QR perso (qr.wave.com/…, code.qr.wave.com/…).
+-- Seulement des adresses Wave (vérifié par le serveur) : jamais un lien quelconque.
+-- La règle est recréée à chaque démarrage pour suivre la liste des adresses Wave acceptées.
+alter table aliases add column if not exists pay_link text;
+alter table aliases drop constraint if exists aliases_pay_link_check;
+alter table aliases add constraint aliases_pay_link_check check (
+  pay_link is null or pay_link ~ '^https://(pay\.wave\.com|qr\.wave\.com|code\.qr\.wave\.com)/[A-Za-z0-9_/?=&.%-]{1,180}$'
+);
+
 -- Ancien « nom affiché » d'un compte non bancaire → devient son nom (une seule fois)
 update aliases set name = label, label = null where provider_id <> 'bank' and label is not null and name is null;
 

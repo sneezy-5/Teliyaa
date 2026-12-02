@@ -17,6 +17,8 @@ export interface PosterInput {
   qrText?: string;
   /** true = QR officiel PI-SPI (scanné par les apps bancaires et wallets) */
   official?: boolean;
+  /** Lien Wave du commerçant : un 2e QR « Avec Wave » à côté du premier */
+  waveQrText?: string;
 }
 
 const W = 1080;
@@ -127,9 +129,11 @@ export async function posterPng(p: PosterInput): Promise<string> {
   g.fill();
 
   // Marque : icône + « Teliyaa »
-  const [logo, qr] = await Promise.all([
+  const qrImage = (text: string) => QRCode.toDataURL(text, { margin: 1, width: 600, color: { dark: INK, light: '#FFFFFF' } }).then(loadImage);
+  const [logo, qr, waveQr] = await Promise.all([
     loadImage(`${import.meta.env.BASE_URL}icone-512.png`),
-    QRCode.toDataURL(p.qrText || p.link, { margin: 1, width: 600, color: { dark: INK, light: '#FFFFFF' } }).then(loadImage)
+    qrImage(p.qrText || p.link),
+    p.waveQrText ? qrImage(p.waveQrText) : Promise.resolve(null)
   ]);
   g.font = `800 44px ${FONT}`;
   const brandW = g.measureText('Teliyaa').width;
@@ -149,7 +153,21 @@ export async function posterPng(p: PosterInput): Promise<string> {
   centered(g, p.name || 'Mon commerce', 270, 76, 800, INK);
   centered(g, p.official ? 'Scanne avec ton app de paiement' : 'Scanne pour me payer', 335, 38, 600, MUTED);
 
-  if (qr) g.drawImage(qr, 240, 380, 600, 600);
+  if (waveQr && qr) {
+    // Deux QR côte à côte : Wave à gauche, toutes les autres apps à droite
+    g.drawImage(waveQr, 110, 390, 410, 410);
+    g.drawImage(qr, 560, 390, 410, 410);
+    g.textAlign = 'center';
+    g.font = `800 34px ${FONT}`;
+    g.fillStyle = '#0b6fc2';
+    g.fillText('Avec Wave', 315, 850);
+    g.fillStyle = ACCENT;
+    g.fillText(p.official ? 'Banque, Orange, MTN…' : 'Toutes les apps', 765, 850);
+    g.font = `500 26px ${FONT}`;
+    g.fillStyle = MUTED;
+    g.fillText('scanne avec Wave', 315, 890);
+    g.fillText(p.official ? 'QR officiel PI-SPI' : 'appareil photo', 765, 890);
+  } else if (qr) g.drawImage(qr, 240, 380, 600, 600);
 
   let next: number;
   if (p.amount) {

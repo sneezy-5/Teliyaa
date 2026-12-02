@@ -65,8 +65,9 @@ export function aliasInput(body) {
   // Numéro auquel le compte (Wave, Orange Money…) est rattaché : facultatif
   const rawPhone = typeof body.account_phone === 'string' ? body.account_phone.trim() : '';
   if (rawPhone && !isUemoaPhone(rawPhone)) throw new HttpError(400, 'Le numéro du compte semble incomplet. Vérifie-le.');
+  const provider_id = providerId(body.provider_id);
   return {
-    provider_id: providerId(body.provider_id),
+    provider_id,
     alias_type,
     value,
     label,
@@ -74,7 +75,37 @@ export function aliasInput(body) {
     account_phone: rawPhone || null,
     // Privé par défaut : affiché seulement si la personne l'a coché
     account_phone_visible: Boolean(rawPhone) && body.account_phone_visible === true,
+    // Lien Wave : seulement pour un compte Wave
+    pay_link: provider_id === 'wave' ? waveLink(body.pay_link) : null,
     is_primary: Boolean(body.is_primary),
     visible: body.visible === undefined ? true : Boolean(body.visible)
   };
+}
+
+/**
+ * Lien de paiement Wave (facultatif). Accepte :
+ * - un code marchand « M_xxx » → https://pay.wave.com/m/M_xxx
+ * - un lien https://pay.wave.com/… (marchand) ou https://code.qr.wave.com/… (carte, QR perso)
+ * Tout autre site est refusé : on n'affiche jamais un lien qui pourrait tromper le payeur.
+ * Même règle dans l'app : src/lib/waveLink.ts
+ */
+export function waveLink(raw) {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return null;
+  if (/^M_[A-Za-z0-9_-]{3,60}$/.test(text)) {
+    // Le pays est dans le code (M_ci_…) : lien complet comme ceux de Wave, …/m/M_ci__xxx/c/ci/
+    const country = /^M_([a-z]{2})_/i.exec(text)?.[1]?.toLowerCase();
+    return `https://pay.wave.com/m/${text}${country ? `/c/${country}/` : ''}`;
+  }
+  let url;
+  try {
+    url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    throw new HttpError(400, 'Lien Wave invalide.');
+  }
+  const host = url.hostname.toLowerCase();
+  if (!['pay.wave.com', 'qr.wave.com', 'code.qr.wave.com'].includes(host)) throw new HttpError(400, 'Ce lien ne vient pas de Wave.');
+  const out = `https://${host}${url.pathname}${url.search}`;
+  if (!/^https:\/\/(pay\.wave\.com|qr\.wave\.com|code\.qr\.wave\.com)\/[A-Za-z0-9_/?=&.%-]{1,180}$/.test(out)) throw new HttpError(400, 'Lien Wave invalide.');
+  return out;
 }

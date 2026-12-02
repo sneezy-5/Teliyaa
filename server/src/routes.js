@@ -17,10 +17,10 @@ import { aliasInput, normalizeUsername, optionalBool, providerId, requirePhone, 
  */
 
 const PROFILE_COLS = 'id, username, full_name, phone, verified, discoverable, findable_by_phone, favorite_provider, visibility';
-const ALIAS_COLS = 'id, owner_id, provider_id, alias_type, value, label, name, account_phone, account_phone_visible, is_primary, visible, created_at';
+const ALIAS_COLS = 'id, owner_id, provider_id, alias_type, value, label, name, account_phone, account_phone_visible, pay_link, is_primary, visible, created_at';
 // Numéro du compte : seulement si son propriétaire a choisi de l'afficher
 const PUBLIC_ALIAS_COLS =
-  'id, owner_id, provider_id, alias_type, value, label, name, case when account_phone_visible then account_phone end as account_phone, is_primary';
+  'id, owner_id, provider_id, alias_type, value, label, name, case when account_phone_visible then account_phone end as account_phone, pay_link, is_primary';
 
 const LOOKUP_BATCH = 500;
 const LOOKUP_DAILY = 10_000;
@@ -283,9 +283,9 @@ export const routes = [
           const primary = a.is_primary || count === 0; // le premier compte est le principal
           if (primary) await db.query(`update aliases set is_primary = false where owner_id = $1`, [user.id]);
           const { rows } = await db.query(
-            `insert into aliases (owner_id, provider_id, alias_type, value, label, name, account_phone, account_phone_visible, is_primary, visible)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning ${ALIAS_COLS}`,
-            [user.id, a.provider_id, a.alias_type, a.value, a.label, a.name, a.account_phone, a.account_phone_visible, primary, a.visible]
+            `insert into aliases (owner_id, provider_id, alias_type, value, label, name, account_phone, account_phone_visible, is_primary, visible, pay_link)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning ${ALIAS_COLS}`,
+            [user.id, a.provider_id, a.alias_type, a.value, a.label, a.name, a.account_phone, a.account_phone_visible, primary, a.visible, a.pay_link]
           );
           return rows[0];
         });
@@ -312,13 +312,13 @@ export const routes = [
           if (a.is_primary) await db.query(`update aliases set is_primary = false where owner_id = $1 and id <> $2`, [user.id, params.id]);
           const { rows } = await db.query(
             `update aliases set provider_id = $3, alias_type = $4, value = $5, label = $6, is_primary = $7, visible = $8,
-                    name = $9, account_phone = $10, account_phone_visible = $11
+                    name = $9, account_phone = $10, account_phone_visible = $11, pay_link = $12
               where id = $1 and owner_id = $2 returning ${ALIAS_COLS}`,
-            [params.id, user.id, a.provider_id, a.alias_type, a.value, a.label, primary, a.visible, a.name, a.account_phone, a.account_phone_visible]
+            [params.id, user.id, a.provider_id, a.alias_type, a.value, a.label, primary, a.visible, a.name, a.account_phone, a.account_phone_visible, a.pay_link]
           );
           return rows[0];
         });
-        await track(ctx, 'alias_update', { target: a.provider_id, meta: { value: a.value, label: a.label, name: a.name, account_phone: a.account_phone } });
+        await track(ctx, 'alias_update', { target: a.provider_id, meta: { value: a.value, label: a.label, name: a.name, account_phone: a.account_phone, pay_link: a.pay_link } });
         return row;
       } catch (e) {
         uniqueViolation(e, 'Tu as déjà enregistré cet alias.');

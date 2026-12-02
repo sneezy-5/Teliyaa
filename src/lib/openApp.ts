@@ -38,6 +38,15 @@ export async function openProviderApp(provider: Provider, userAgent = navigator.
   return 'store';
 }
 
+/**
+ * Ouvre un lien de paiement (ex. lien marchand Wave) : le téléphone le donne à l'app concernée si elle est installée,
+ * sinon il s'ouvre dans le navigateur. Jamais à l'intérieur de Teliyaa.
+ */
+export async function openPayLink(url: string): Promise<void> {
+  if (Capacitor.isNativePlatform() && (await launch(url))) return;
+  window.location.href = url;
+}
+
 /** Ouvre une app (nom de paquet Android, lien d'app iPhone) ou un lien externe ; false si rien ne s'ouvre. */
 async function launch(url: string): Promise<boolean> {
   try {

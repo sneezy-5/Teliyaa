@@ -56,6 +56,8 @@ export interface Alias {
   account_phone?: string | null;
   /** Numéro du compte affiché sur la page de paiement (privé par défaut) */
   account_phone_visible?: boolean;
+  /** Lien de paiement Wave (marchand pay.wave.com/m/… ou QR perso code.qr.wave.com/…) */
+  pay_link?: string | null;
   is_primary: boolean;
   /** Affiché sur la page publique */
   visible: boolean;
@@ -111,6 +113,7 @@ export interface PublicAlias {
   label: string | null;
   name?: string | null;
   account_phone?: string | null;
+  pay_link?: string | null;
   is_primary: boolean;
 }
 

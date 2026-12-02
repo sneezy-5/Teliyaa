@@ -13,6 +13,7 @@ import { BANKS_CI, isKnownBank } from '../lib/banks';
 import { countryCodeOf } from '../lib/contacts';
 import { formatPhone } from '../lib/format';
 import { isPaymentAddress } from '../lib/pispiQr';
+import { parseWaveLink, waveLinkKind } from '../lib/waveLink';
 import { getProvider, PROVIDERS } from '../lib/providers';
 import { session } from '../lib/session';
 import type { Alias } from '../lib/types';
@@ -40,6 +41,14 @@ const name = ref('');
 const accountPhoneText = ref('');
 /** Privé par défaut : la personne choisit de l'afficher ou non */
 const accountPhoneVisible = ref(false);
+/** Lien Wave : code marchand M_…, lien pay.wave.com/m/… ou code de carte / QR perso code.qr.wave.com/… */
+const waveLinkText = ref('');
+const isWave = computed(() => providerId.value === 'wave');
+const waveLinkInfo = computed(() => {
+  const r = parseWaveLink(waveLinkText.value);
+  if ('error' in r) return { error: r.error, kind: null };
+  return { error: null, kind: waveLinkKind(r.link) };
+});
 const primary = ref(first);
 const visible = ref(true);
 const busy = ref(false);
@@ -86,6 +95,7 @@ onMounted(async () => {
     name.value = a.name ?? (a.provider_id !== 'bank' ? a.label ?? '' : '');
     accountPhoneText.value = a.account_phone ? formatPhone(a.account_phone) : '';
     accountPhoneVisible.value = Boolean(a.account_phone_visible);
+    waveLinkText.value = a.pay_link ?? '';
     if (a.provider_id === 'bank' && a.label) {
       if (isKnownBank(a.label)) {
         bank.value = a.label;
@@ -117,6 +127,13 @@ async function submit() {
     if (!p.ok || p.type !== 'phone') return (error.value = 'Le numéro du compte semble incorrect. Vérifie-le.');
     accountPhone = p.value;
   }
+  // Lien Wave (compte Wave seulement), facultatif
+  let payLink: string | null = null;
+  if (isWave.value) {
+    const w = parseWaveLink(waveLinkText.value);
+    if ('error' in w) return (error.value = w.error);
+    payLink = w.link;
+  }
   // Pour une banque, label garde le nom de la banque
   const finalLabel = isBank.value ? bankName.value.slice(0, 40) : null;
   busy.value = true;
@@ -131,6 +148,7 @@ async function submit() {
       name: name.value.trim().slice(0, 40) || null,
       account_phone: accountPhone,
       account_phone_visible: Boolean(accountPhone) && accountPhoneVisible.value,
+      pay_link: payLink,
       is_primary: primary.value,
       visible: visible.value
     });
@@ -237,6 +255,28 @@ async function remove() {
           <input v-model="accountPhoneVisible" type="checkbox" /> Afficher ce numéro sur ma page de paiement
         </label>
         <small v-if="accountPhoneText.trim() && !accountPhoneVisible" class="muted">Numéro privé : toi seul le vois.</small>
+      </template>
+
+      <!-- Wave : code marchand ou QR (carte Wave, QR perso) -->
+      <template v-if="isWave">
+        <label class="field">
+          <span>Code marchand ou lien Wave <span class="muted">(facultatif)</span></span>
+          <input
+            v-model="waveLinkText"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+            placeholder="M_ci_…, pay.wave.com/m/… ou qr.wave.com/…"
+          />
+        </label>
+        <small v-if="waveLinkInfo.error" class="error">{{ waveLinkInfo.error }}</small>
+        <small v-else-if="waveLinkInfo.kind === 'merchant'" class="muted ok-text">
+          ✓ Lien marchand : tes clients ouvrent Wave directement sur ta page de paiement, et ton QR Wave est ajouté à ton affiche.
+        </small>
+        <small v-else-if="waveLinkInfo.kind === 'qr'" class="muted ok-text">✓ QR Wave (carte ou QR perso) : ajouté à ton affiche, à scanner avec Wave.</small>
+        <small v-else class="muted">
+          Commerçant Wave ? Colle ton code marchand ou ton lien de paiement (app Wave Business). Sinon, le lien de ton QR ou de ta carte Wave.
+        </small>
       </template>
 
       <!-- Plusieurs comptes chez le même établissement : un nom pour les reconnaître -->

@@ -4,6 +4,8 @@ import { api } from '../lib/api';
 import { FEATURES } from '../lib/features';
 import { formatAmount, formatPhone } from '../lib/format';
 import { copyText } from '../lib/links';
+import { openPayLink } from '../lib/openApp';
+import { waveLinkKind } from '../lib/waveLink';
 import { aliasDisplayName, getProvider, isPayerApp, PAYER_APPS } from '../lib/providers';
 import { aliasFor, payMessage, preferredApp, quickPay, rememberApp } from '../lib/quickPay';
 import { toast } from '../lib/toast';
@@ -60,6 +62,12 @@ async function payWith(providerId: string, alias: PublicAlias | null = usedAlias
   usedProvider.value = providerId;
   usedAlias.value = alias;
   awaiting.value = FEATURES.paymentDeclarations;
+  // Commerçant Wave payé avec Wave : son lien marchand ouvre Wave directement sur sa page de paiement
+  if (providerId === 'wave' && alias.provider_id === 'wave' && waveLinkKind(alias.pay_link) === 'merchant') {
+    await copyText(alias.value);
+    await openPayLink(alias.pay_link!);
+    return;
+  }
   const { result, copied } = await quickPay(alias, providerId);
   const message = payMessage(result, copied, getProvider(providerId).name);
   if (message) toast(message);
