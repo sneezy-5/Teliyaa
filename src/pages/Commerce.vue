@@ -8,7 +8,7 @@ import { formatAmount, parseAmount } from '../lib/format';
 import { copyText, payLink, prettyLink, shareText } from '../lib/links';
 import { buildPispiQr, countryFromPhone, isPaymentAddress } from '../lib/pispiQr';
 import { POSTER_APPS, posterPng, shareOrSavePng } from '../lib/poster';
-import { aliasDisplayName } from '../lib/providers';
+import { aliasDisplayName, getProvider } from '../lib/providers';
 import { waveLinkKind } from '../lib/waveLink';
 import { session } from '../lib/session';
 import { toast } from '../lib/toast';
@@ -46,6 +46,8 @@ const amountError = computed(() => (amountText.value.trim() && !amount.value ? '
 // Mes comptes (déclarés AVANT le QR : le calcul du QR les lit dès l'ouverture de la page)
 const aliases = ref<Alias[] | null>(null);
 const link = computed(() => payLink(profile.value?.username ?? '', amount.value, note.value));
+/** Lien Wave (marchand ou QR perso) d'un compte Wave visible : 2e QR « Avec Wave » sur l'affiche */
+const waveLink = computed(() => (aliases.value ?? []).find((a) => a.visible && a.provider_id === 'wave' && waveLinkKind(a.pay_link))?.pay_link ?? null);
 
 /**
  * QR officiel PI-SPI : scanné directement par l'app de toute banque ou wallet (adresse + montant remplis).
@@ -55,7 +57,25 @@ const addresses = computed(() =>
   (aliases.value ?? []).filter((a) => a.visible && a.alias_type === 'address' && isPaymentAddress(a.value)).sort((a, b) => Number(b.is_primary) - Number(a.is_primary))
 );
 const addressId = ref<string | null>(null);
-const chosenAddress = computed(() => addresses.value.find((a) => a.id === addressId.value) ?? addresses.value[0] ?? null);
+/**
+ * PI-SPI ne fait pas les transferts dans le même opérateur : les clients de l'opérateur qui reçoit seront refusés.
+ * Par défaut on préfère donc une banque, puis un compte Wave s'il a son QR Wave à côté.
+ */
+const chosenAddress = computed(
+  () =>
+    addresses.value.find((a) => a.id === addressId.value) ??
+    addresses.value.find((a) => getProvider(a.provider_id).kind !== 'wallet') ??
+    (waveLink.value ? addresses.value.find((a) => a.provider_id === 'wave') : null) ??
+    addresses.value[0] ??
+    null
+);
+/** Opérateur dont les clients ne pourront pas payer avec le QR officiel (null = tout le monde peut) */
+const blockedName = computed(() => {
+  const a = chosenAddress.value;
+  if (!official.value || !a || getProvider(a.provider_id).kind !== 'wallet') return null;
+  if (a.provider_id === 'wave' && waveLink.value) return null;
+  return getProvider(a.provider_id).name;
+});
 const qrMode = ref<'pispi' | 'link'>('pispi');
 const officialText = computed(() => {
   if (qrMode.value !== 'pispi' || !chosenAddress.value) return null;
@@ -73,8 +93,6 @@ const officialText = computed(() => {
 });
 const official = computed(() => Boolean(officialText.value));
 
-/** Lien Wave (marchand ou QR perso) d'un compte Wave visible : 2e QR « Avec Wave » sur l'affiche */
-const waveLink = computed(() => (aliases.value ?? []).find((a) => a.visible && a.provider_id === 'wave' && waveLinkKind(a.pay_link))?.pay_link ?? null);
 const waveQr = ref<string | null>(null);
 watchEffect(async (onCleanup) => {
   let alive = true;
@@ -120,7 +138,8 @@ async function saveImage() {
       note: note.value.trim(),
       qrText: officialText.value ?? undefined,
       official: official.value,
-      waveQrText: waveLink.value ?? undefined
+      waveQrText: waveLink.value ?? undefined,
+      notWith: blockedName.value ?? undefined
     });
     const how = await shareOrSavePng(png, `${profile.value.username}-affiche.png`, 'Payez-moi avec Wave, Orange Money, MTN ou Moov :');
     if (how === 'saved') toast('Affiche enregistrée');
@@ -232,6 +251,21 @@ const copyLink = async () => toast((await copyText(link.value)) ? 'Lien copié' 
             <option v-for="a in addresses" :key="a.id" :value="a.id">{{ aliasDisplayName(a) }}</option>
           </select>
         </label>
+        <component
+          :is="chosenAddress?.provider_id === 'wave' ? 'RouterLink' : 'div'"
+          v-if="blockedName && chosenAddress"
+          :to="`/aliases/${chosenAddress.id}`"
+          class="note warn"
+        >
+          <Icon name="alert" />
+          <span>
+            <strong>Tes clients {{ blockedName }} ne pourront pas payer avec ce QR</strong> : il mène à ton compte {{ blockedName }}, et PI-SPI ne fait
+            pas les transferts dans le même opérateur.
+            <template v-if="chosenAddress.provider_id === 'wave'">Ajoute ton code marchand Wave à ce compte (un 2e QR « Avec Wave » apparaîtra).</template>
+            <template v-if="addresses.length > 1"> Tu peux aussi choisir un autre compte qui reçoit, idéalement une banque.</template>
+            <template v-else> Une adresse de paiement bancaire évite ce problème.</template>
+          </span>
+        </component>
         <small class="muted">
           Le client scanne avec l'app de sa banque ou son wallet : ton adresse{{ amount ? ' et le montant sont' : ' est' }} déjà rempli{{ amount ? 's' : 'e' }}.
           Teste-le une fois avec ton propre téléphone avant d'imprimer.
@@ -253,11 +287,12 @@ const copyLink = async () => toast((await copyText(link.value)) ? 'Lien copié' 
           </span>
           <span style="display: grid; gap: 4px">
             <img :src="qr" alt="QR code de paiement" class="poster-qr" width="140" height="140" style="width: 140px; height: 140px" />
-            <strong style="color: var(--accent, #4338ca)">{{ official ? 'Banque, Orange, MTN…' : 'Toutes les apps' }}</strong>
+            <strong style="color: var(--accent, #4338ca)">{{ blockedName ? `Sauf ${blockedName}` : official ? 'Banque, Orange, MTN…' : 'Toutes les apps' }}</strong>
           </span>
         </div>
         <img v-else-if="qr" :src="qr" alt="QR code de paiement" class="poster-qr" width="200" height="200" />
         <div v-else class="qr-placeholder" />
+        <strong v-if="blockedName && !waveQr" style="color: #b45309">Toutes les apps sauf {{ blockedName }}</strong>
         <template v-if="amount">
           <span class="poster-amount">{{ formatAmount(amount) }}</span>
           <span v-if="note.trim()" class="muted">{{ note.trim() }}</span>

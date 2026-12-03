@@ -4,6 +4,7 @@ import { openProviderApp, type OpenResult } from './openApp';
 import { getProvider, isPayerApp } from './providers';
 import { refreshProfile, session } from './session';
 import type { PublicAlias } from './types';
+import { waveLinkKind } from './waveLink';
 
 /**
  * Envoi en un geste : copier l'alias du destinataire et ouvrir MON app tout de suite.
@@ -26,10 +27,11 @@ export function preferredApp(): string | null {
 }
 
 /** Message après le toucher sur « Payer » (null = l'app s'est ouverte, rien à dire) */
-export function payMessage(result: OpenResult, copied: boolean, appName: string): string | null {
+export function payMessage(result: OpenResult, copied: boolean, appName: string, isNumber = false): string | null {
   if (result === 'opened') return null;
-  if (result === 'store') return copied ? `Alias copié. Touche « Ouvrir » pour aller dans ${appName}, puis colle-le.` : `Touche « Ouvrir » pour aller dans ${appName}.`;
-  return copied ? `Alias copié. Ouvre ${appName} et colle-le.` : `Copie impossible. Ouvre ${appName} et recopie l'alias.`;
+  const what = isNumber ? 'Numéro' : 'Alias';
+  if (result === 'store') return copied ? `${what} copié. Touche « Ouvrir » pour aller dans ${appName}, puis colle-le.` : `Touche « Ouvrir » pour aller dans ${appName}.`;
+  return copied ? `${what} copié. Ouvre ${appName} et colle-le.` : `Copie impossible. Ouvre ${appName} et recopie ${isNumber ? 'le numéro' : "l'alias"}.`;
 }
 
 /** Retient l'app choisie, sans faire attendre l'ouverture. */
@@ -53,7 +55,23 @@ export function rememberApp(providerId: string): void {
  * un alias du même établissement si possible (transfert interne), sinon son alias principal.
  */
 export function aliasFor(aliases: PublicAlias[], myApp: string): PublicAlias | null {
-  return aliases.find((a) => a.provider_id === myApp) ?? aliases.find((a) => a.is_primary) ?? aliases[0] ?? null;
+  const ok = aliases.filter((a) => canPayWith(a, myApp));
+  return ok.find((a) => a.provider_id === myApp) ?? ok.find((a) => a.is_primary) ?? ok[0] ?? aliases[0] ?? null;
+}
+
+/** Numéro du compte (pour un transfert dans le même opérateur), s'il est connu */
+export function accountNumber(alias: PublicAlias): string | null {
+  return alias.account_phone || (alias.alias_type === 'phone' ? alias.value : null);
+}
+
+/**
+ * PI-SPI ne fait pas les transferts dans le même opérateur (Wave → Wave, Orange → Orange, MTN → MTN, Moov → Moov) :
+ * il faut le numéro du compte (transfert normal dans l'app), ou pour Wave son lien marchand.
+ * Sans l'un ni l'autre, payer ce compte avec la même app est impossible.
+ */
+export function canPayWith(alias: PublicAlias, myApp: string): boolean {
+  if (alias.provider_id !== myApp) return true;
+  return Boolean(accountNumber(alias)) || (myApp === 'wave' && waveLinkKind(alias.pay_link) === 'merchant');
 }
 
 /**
@@ -76,7 +94,7 @@ export async function quickPay(alias: PublicAlias, myApp: string): Promise<{ res
  */
 export function copyValueFor(alias: PublicAlias, myApp: string): string {
   if (alias.provider_id === myApp) {
-    const phone = alias.account_phone || (alias.alias_type === 'phone' ? alias.value : null);
+    const phone = accountNumber(alias);
     if (phone) return localNumber(phone);
   }
   return alias.value;

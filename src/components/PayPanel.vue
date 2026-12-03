@@ -7,7 +7,7 @@ import { copyText } from '../lib/links';
 import { openPayLink } from '../lib/openApp';
 import { waveLinkKind } from '../lib/waveLink';
 import { aliasDisplayName, getProvider, isPayerApp, PAYER_APPS } from '../lib/providers';
-import { aliasFor, payMessage, preferredApp, quickPay, rememberApp } from '../lib/quickPay';
+import { aliasFor, canPayWith, payMessage, preferredApp, quickPay, rememberApp } from '../lib/quickPay';
 import { toast } from '../lib/toast';
 import type { PublicAlias, PublicProfile } from '../lib/types';
 import AliasCard from './AliasCard.vue';
@@ -57,6 +57,14 @@ const apps = PAYER_APPS;
 /** Toucher une app sous un compte : l'alias de CE compte est copié et CETTE app s'ouvre */
 async function payWith(providerId: string, alias: PublicAlias | null = usedAlias.value ?? aliasFor(props.profile.aliases, providerId)) {
   if (!alias) return;
+  // Même opérateur (Wave → Wave, Orange → Orange…) : PI-SPI refuse ; sans numéro ni lien marchand, inutile d'ouvrir l'app
+  if (!canPayWith(alias, providerId)) {
+    blocked.value = alias.id;
+    const n = getProvider(providerId).name;
+    toast(`${n} vers ${n} impossible pour ce compte : choisis une autre app.`);
+    return;
+  }
+  blocked.value = null;
   rememberApp(providerId);
   myApp.value = providerId;
   usedProvider.value = providerId;
@@ -70,9 +78,13 @@ async function payWith(providerId: string, alias: PublicAlias | null = usedAlias
   }
   const { result, copied, text } = await quickPay(alias, providerId);
   copiedText.value = text;
-  const message = payMessage(result, copied, getProvider(providerId).name);
+  const message = payMessage(result, copied, getProvider(providerId).name, text !== alias.value);
   if (message) toast(message);
 }
+
+/** Compte Wave qu'on a voulu payer avec Wave sans numéro connu : on explique sous la liste */
+const blocked = ref<string | null>(null);
+const blockedAlias = computed(() => props.profile.aliases.find((a) => a.id === blocked.value) ?? null);
 
 /** Ce qui a été copié : le numéro (même opérateur) ou l'alias PI-SPI */
 const copiedText = ref<string | null>(null);
@@ -141,7 +153,10 @@ async function declare() {
       <!-- Retour de l'app : on demande si c'est fait -->
       <div v-if="awaiting" class="card declare">
         <h2>Tu as payé {{ firstName }} ?</h2>
-        <p v-if="usedAlias" class="muted small">
+        <p v-if="usedAlias && copiedIsNumber" class="muted small">
+          Numéro copié : <strong>{{ aliasDisplayName(usedAlias) }} · {{ copiedText }}</strong>. Touche « Envoyer », colle le numéro, entre le montant et valide.
+        </p>
+        <p v-else-if="usedAlias" class="muted small">
           Alias copié : <strong>{{ aliasDisplayName(usedAlias) }} · {{ showValue(usedAlias) }}</strong>. Colle-le dans ton app, entre le montant et valide.
         </p>
         <label v-if="amount === null" class="field">
@@ -169,7 +184,18 @@ async function declare() {
       </div>
 
       <div class="section-head"><h2>Comptes de {{ firstName }}</h2></div>
-      <p class="muted small" style="margin-top: -8px">Sous le compte choisi, touche ton app : l'alias est copié et l'app s'ouvre. Il ne reste qu'à coller et valider.</p>
+      <p class="muted small" style="margin-top: -8px">
+        Sous le compte choisi, touche ton app : l'alias PI-SPI (ou le numéro, si c'est le même opérateur) est copié et l'app s'ouvre. Il ne reste qu'à
+        coller et valider.
+      </p>
+      <p v-if="blockedAlias" class="note warn" role="alert">
+        <Icon name="alert" />
+        <span>
+          <strong>{{ getProvider(blockedAlias.provider_id).name }} vers {{ getProvider(blockedAlias.provider_id).name }} impossible pour
+            « {{ aliasDisplayName(blockedAlias) }} »</strong> : PI-SPI ne fait pas les transferts dans le même opérateur, et {{ firstName }} n'affiche pas
+          son numéro. Paie ce compte avec une autre app, ou choisis un autre compte.
+        </span>
+      </p>
       <ul class="acct-list">
         <li v-for="a in profile.aliases" :key="a.id">
           <AliasCard :alias="a" :apps="apps" :highlight-app="myApp" @pay-with="(id) => payWith(id, a)" />

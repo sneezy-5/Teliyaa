@@ -19,6 +19,8 @@ export interface PosterInput {
   official?: boolean;
   /** Lien Wave du commerçant : un 2e QR « Avec Wave » à côté du premier */
   waveQrText?: string;
+  /** Opérateur du compte qui reçoit : ses clients ne peuvent pas payer par PI-SPI (même opérateur), on le dit sur l'affiche */
+  notWith?: string;
 }
 
 const W = 1080;
@@ -151,7 +153,8 @@ export async function posterPng(p: PosterInput): Promise<string> {
   g.fillText('Teliyaa', bx + logoSize + (logo ? 14 : 0), 156);
 
   centered(g, p.name || 'Mon commerce', 270, 76, 800, INK);
-  centered(g, p.official ? 'Scanne avec ton app de paiement' : 'Scanne pour me payer', 335, 38, 600, MUTED);
+  const subtitle = p.notWith ? `Scanne avec ton app (sauf ${p.notWith})` : p.official ? 'Scanne avec ton app de paiement' : 'Scanne pour me payer';
+  centered(g, subtitle, 335, p.notWith ? 34 : 38, 600, MUTED);
 
   if (waveQr && qr) {
     // Deux QR côte à côte : Wave à gauche, toutes les autres apps à droite
@@ -162,7 +165,7 @@ export async function posterPng(p: PosterInput): Promise<string> {
     g.fillStyle = '#0b6fc2';
     g.fillText('Avec Wave', 315, 850);
     g.fillStyle = ACCENT;
-    g.fillText(p.official ? 'Banque, Orange, MTN…' : 'Toutes les apps', 765, 850);
+    g.fillText(p.notWith ? `Sauf ${p.notWith}` : p.official ? 'Banque, Orange, MTN…' : 'Toutes les apps', 765, 850);
     g.font = `500 26px ${FONT}`;
     g.fillStyle = MUTED;
     g.fillText('scanne avec Wave', 315, 890);

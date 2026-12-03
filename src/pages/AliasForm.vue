@@ -49,6 +49,17 @@ const waveLinkInfo = computed(() => {
   if ('error' in r) return { error: r.error, kind: null };
   return { error: null, kind: waveLinkKind(r.link) };
 });
+/**
+ * PI-SPI ne fait pas les transferts dans le même opérateur (Wave → Wave, Orange → Orange…) :
+ * un client du même opérateur a besoin du NUMÉRO du compte (ou, pour Wave, du lien marchand).
+ * Si l'alias n'est pas déjà ce numéro, on demande d'afficher le numéro du compte.
+ */
+const waveNeedsNumber = computed(() => {
+  if (!isWallet.value || !aliasText.value.trim() || (isWave.value && waveLinkInfo.value.kind === 'merchant')) return false;
+  const a = parseAliasInput(aliasText.value, myCode);
+  if (a.ok && a.type === 'phone') return false;
+  return !(accountPhoneText.value.trim() && accountPhoneVisible.value);
+});
 const primary = ref(first);
 const visible = ref(true);
 const busy = ref(false);
@@ -254,7 +265,16 @@ async function remove() {
         <label v-if="accountPhoneText.trim()" class="check">
           <input v-model="accountPhoneVisible" type="checkbox" /> Afficher ce numéro sur ma page de paiement
         </label>
-        <small v-if="accountPhoneText.trim() && !accountPhoneVisible" class="muted">Numéro privé : toi seul le vois.</small>
+        <small v-if="accountPhoneText.trim() && !accountPhoneVisible && !waveNeedsNumber" class="muted">Numéro privé : toi seul le vois.</small>
+        <p v-if="waveNeedsNumber" class="note warn">
+          <Icon name="alert" />
+          <span>
+            <strong>Sans numéro {{ provider.name }} affiché, les clients {{ provider.name }} ne pourront pas te payer.</strong> PI-SPI ne fait pas les
+            transferts dans le même opérateur : ils ont besoin de ton numéro.
+            {{ accountPhoneText.trim() ? 'Coche « Afficher ce numéro ».' : `Ajoute ton numéro ${provider.name} et affiche-le.` }}
+            <template v-if="isWave">Commerçant ? Ton code marchand ci-dessous suffit.</template>
+          </span>
+        </p>
       </template>
 
       <!-- Wave : code marchand ou QR (carte Wave, QR perso) -->
