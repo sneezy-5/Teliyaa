@@ -185,8 +185,8 @@ async function declare() {
 
       <div class="section-head"><h2>Comptes de {{ firstName }}</h2></div>
       <p class="muted small" style="margin-top: -8px">
-        Sous le compte choisi, touche ton app : l'alias PI-SPI (ou le numéro, si c'est le même opérateur) est copié et l'app s'ouvre. Il ne reste qu'à
-        coller et valider.
+        Touche « Payer » sous le compte, puis choisis ton app : l'alias (ou le numéro, si c'est le même opérateur) est copié et l'app s'ouvre. Il ne
+        reste qu'à coller et valider. Tu peux aussi copier l'alias ou le numéro toi-même.
       </p>
       <p v-if="blockedAlias" class="note warn" role="alert">
         <Icon name="alert" />

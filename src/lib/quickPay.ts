@@ -59,9 +59,12 @@ export function aliasFor(aliases: PublicAlias[], myApp: string): PublicAlias | n
   return ok.find((a) => a.provider_id === myApp) ?? ok.find((a) => a.is_primary) ?? ok[0] ?? aliases[0] ?? null;
 }
 
-/** Numéro du compte (pour un transfert dans le même opérateur), s'il est connu */
+/**
+ * Numéro du compte (pour un transfert dans le même opérateur), seulement s'il a été indiqué.
+ * Jamais déduit de l'alias : un alias PI-SPI peut être un autre numéro que celui du compte Wave / Orange.
+ */
 export function accountNumber(alias: PublicAlias): string | null {
-  return alias.account_phone || (alias.alias_type === 'phone' ? alias.value : null);
+  return alias.account_phone || null;
 }
 
 /**
