@@ -8,23 +8,40 @@ import { PAYER_APPS } from './providers';
  * à imprimer, à mettre en statut WhatsApp ou à envoyer aux clients.
  * Format portrait 1080 × 1560 (lisible sur téléphone, imprimable en A4).
  */
+export interface PosterQr {
+  /** Texte du QR (lien Wave, QR officiel PI-SPI ou lien Teliyaa) */
+  text: string;
+  /** Sous le QR, en gras et en couleur (ex. « Wave », « Toutes les apps ») */
+  title: string;
+  /** Ligne plus petite dessous (ex. nom du compte, « Orange, MTN, Moov, banques ») */
+  caption?: string;
+  color: string;
+}
+
+export interface PosterNumber {
+  /** Nom de l'opérateur (ex. « Orange Money ») */
+  label: string;
+  /** Numéro affiché (ex. « 07 01 02 03 04 ») */
+  number: string;
+  c1: string;
+  c2: string;
+  ink: string;
+}
+
 export interface PosterInput {
   name: string;
   link: string;
   amount: number | null;
   note: string;
-  /** Texte du QR : QR officiel PI-SPI si fourni, sinon le lien Teliyaa */
-  qrText?: string;
-  /** true = QR officiel PI-SPI (scanné par les apps bancaires et wallets) */
+  /** QR côte à côte (1 à 3) : QR Wave des comptes, puis le QR PI-SPI ou le lien Teliyaa */
+  qrs: PosterQr[];
+  /** Numéros pour un transfert normal (clients du même opérateur) */
+  numbers: PosterNumber[];
+  /** true = un des QR est le QR officiel PI-SPI */
   official?: boolean;
-  /** Lien Wave du commerçant : un 2e QR « Avec Wave » à côté du premier */
-  waveQrText?: string;
-  /** Opérateur du compte qui reçoit : ses clients ne peuvent pas payer par PI-SPI (même opérateur), on le dit sur l'affiche */
-  notWith?: string;
 }
 
 const W = 1080;
-const H = 1560;
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 const INK = '#111827';
 const MUTED = '#6b7280';
@@ -46,8 +63,8 @@ function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number,
   g.closePath();
 }
 
-/** Texte centré ; la police rétrécit s'il est trop large */
-function centered(g: CanvasRenderingContext2D, text: string, y: number, size: number, weight: number, color: string, maxWidth = 880) {
+/** Texte centré (sur x, par défaut le milieu) ; la police rétrécit s'il est trop large */
+function centered(g: CanvasRenderingContext2D, text: string, y: number, size: number, weight: number, color: string, maxWidth = 880, x = W / 2) {
   let s = size;
   g.font = `${weight} ${s}px ${FONT}`;
   while (g.measureText(text).width > maxWidth && s > 18) {
@@ -56,8 +73,13 @@ function centered(g: CanvasRenderingContext2D, text: string, y: number, size: nu
   }
   g.fillStyle = color;
   g.textAlign = 'center';
-  g.fillText(text, W / 2, y);
+  g.fillText(text, x, y);
 }
+
+/** Taille des QR selon leur nombre (côte à côte) et la présence de numéros dessous */
+const qrSize = (n: number, withNumbers: boolean) => (n >= 3 ? 290 : n === 2 ? 410 : withNumbers ? 480 : 600);
+const NUM_ROW = 72;
+const NUM_GAP = 14;
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -112,8 +134,22 @@ function chips(g: CanvasRenderingContext2D, top: number): number {
   return y - gap;
 }
 
-/** Dessine l'affiche et renvoie une image PNG (data URL) */
+/** Dessine l'affiche et renvoie une image PNG (data URL). La hauteur s'adapte au contenu. */
 export async function posterPng(p: PosterInput): Promise<string> {
+  const qrs = (p.qrs.length ? p.qrs : [{ text: p.link, title: 'Scanne-moi', color: ACCENT }]).slice(0, 3);
+  const numbers = p.numbers.slice(0, 4);
+
+  // Mise en page calculée d'abord (redimensionner un canvas l'efface)
+  const size = qrSize(qrs.length, numbers.length > 0);
+  const top = p.amount ? 430 : 390;
+  const hasCaption = qrs.some((q) => q.caption);
+  const labelsBottom = top + size + (hasCaption ? 100 : 60);
+  const numTitleY = labelsBottom + 80;
+  const contentBottom = numbers.length ? numTitleY + 30 + numbers.length * (NUM_ROW + NUM_GAP) - NUM_GAP : labelsBottom + 40 + 144;
+  const linkY = contentBottom + 90;
+  const cardBottom = Math.max(linkY + 70, 1300);
+  const H = cardBottom + 150;
+
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
@@ -126,17 +162,13 @@ export async function posterPng(p: PosterInput): Promise<string> {
   bg.addColorStop(1, '#6d28d9');
   g.fillStyle = bg;
   g.fillRect(0, 0, W, H);
-  roundRect(g, 60, 60, W - 120, H - 160, 56);
+  roundRect(g, 60, 60, W - 120, cardBottom - 60, 56);
   g.fillStyle = '#ffffff';
   g.fill();
 
   // Marque : icône + « Teliyaa »
   const qrImage = (text: string) => QRCode.toDataURL(text, { margin: 1, width: 600, color: { dark: INK, light: '#FFFFFF' } }).then(loadImage);
-  const [logo, qr, waveQr] = await Promise.all([
-    loadImage(`${import.meta.env.BASE_URL}icone-512.png`),
-    qrImage(p.qrText || p.link),
-    p.waveQrText ? qrImage(p.waveQrText) : Promise.resolve(null)
-  ]);
+  const [logo, ...qrImgs] = await Promise.all([loadImage(`${import.meta.env.BASE_URL}icone-512.png`), ...qrs.map((q) => qrImage(q.text))]);
   g.font = `800 44px ${FONT}`;
   const brandW = g.measureText('Teliyaa').width;
   const logoSize = logo ? 56 : 0;
@@ -152,41 +184,56 @@ export async function posterPng(p: PosterInput): Promise<string> {
   g.textAlign = 'left';
   g.fillText('Teliyaa', bx + logoSize + (logo ? 14 : 0), 156);
 
-  centered(g, p.name || 'Mon commerce', 270, 76, 800, INK);
-  const subtitle = p.notWith ? `Scanne avec ton app (sauf ${p.notWith})` : p.official ? 'Scanne avec ton app de paiement' : 'Scanne pour me payer';
-  centered(g, subtitle, 335, p.notWith ? 34 : 38, 600, MUTED);
-
-  if (waveQr && qr) {
-    // Deux QR côte à côte : Wave à gauche, toutes les autres apps à droite
-    g.drawImage(waveQr, 110, 390, 410, 410);
-    g.drawImage(qr, 560, 390, 410, 410);
-    g.textAlign = 'center';
-    g.font = `800 34px ${FONT}`;
-    g.fillStyle = '#0b6fc2';
-    g.fillText('Avec Wave', 315, 850);
-    g.fillStyle = ACCENT;
-    g.fillText(p.notWith ? `Sauf ${p.notWith}` : p.official ? 'Banque, Orange, MTN…' : 'Toutes les apps', 765, 850);
-    g.font = `500 26px ${FONT}`;
-    g.fillStyle = MUTED;
-    g.fillText('scanne avec Wave', 315, 890);
-    g.fillText(p.official ? 'QR officiel PI-SPI' : 'appareil photo', 765, 890);
-  } else if (qr) g.drawImage(qr, 240, 380, 600, 600);
-
-  let next: number;
+  // Nom, puis le prix fixe juste dessous (avec la note), puis l'invitation à scanner
+  centered(g, p.name || 'Mon commerce', 260, 76, 800, INK);
   if (p.amount) {
-    centered(g, formatAmount(p.amount), 1070, 80, 800, INK);
-    if (p.note) centered(g, p.note, 1125, 36, 500, MUTED);
-    next = p.note ? 1165 : 1110;
-  } else {
-    centered(g, "Paie avec l'app de ton choix", 1065, 40, 700, ACCENT);
-    next = 1110;
-  }
-  chips(g, next);
+    centered(g, p.note ? `${formatAmount(p.amount)} · ${p.note}` : formatAmount(p.amount), 330, 52, 800, ACCENT);
+    centered(g, 'Scanne avec ton app', 385, 32, 600, MUTED);
+  } else centered(g, "Scanne avec ton app, ou envoie sur mon numéro", 330, 34, 600, MUTED);
 
-  if (p.official) centered(g, 'QR PI-SPI officiel · ou ouvre ' + prettyLink(p.link), 1360, 28, 600, ACCENT);
-  else centered(g, prettyLink(p.link), 1360, 30, 600, ACCENT);
-  centered(g, "L'argent arrive directement sur mon compte", 1462, 30, 600, '#ffffff');
-  centered(g, 'Pas besoin de compte Teliyaa pour payer', 1505, 26, 500, 'rgba(255,255,255,0.85)');
+  // QR côte à côte, chacun avec son titre (couleur de l'app) et sa légende
+  const gap = qrs.length >= 3 ? 30 : 40;
+  const totalW = qrs.length * size + (qrs.length - 1) * gap;
+  qrs.forEach((q, i) => {
+    const x = (W - totalW) / 2 + i * (size + gap);
+    const img = qrImgs[i];
+    if (img) g.drawImage(img, x, top, size, size);
+    const cx = x + size / 2;
+    const maxW = size + gap - 10;
+    centered(g, q.title, top + size + 48, qrs.length >= 3 ? 32 : 36, 800, q.color, maxW, cx);
+    if (q.caption) centered(g, q.caption, top + size + 88, 26, 500, MUTED, maxW, cx);
+  });
+
+  if (numbers.length) {
+    // « Ou envoie sur mon numéro » : une ligne par opérateur, pastille colorée + numéro
+    centered(g, '— Ou envoie sur mon numéro —', numTitleY, 32, 700, INK);
+    let y = numTitleY + 30;
+    for (const n of numbers) {
+      const x = 150;
+      const w = W - 300;
+      roundRect(g, x, y, w, NUM_ROW, 18);
+      g.fillStyle = '#f3f4f6';
+      g.fill();
+      const pillW = 300;
+      const grd = g.createLinearGradient(x, y, x + pillW, y + NUM_ROW);
+      grd.addColorStop(0, n.c1);
+      grd.addColorStop(1, n.c2);
+      roundRect(g, x, y, pillW, NUM_ROW, 18);
+      g.fillStyle = grd;
+      g.fill();
+      g.textBaseline = 'middle';
+      centered(g, n.label, y + NUM_ROW / 2 + 1, 30, 700, n.ink, pillW - 24, x + pillW / 2);
+      centered(g, n.number, y + NUM_ROW / 2 + 1, 40, 800, INK, w - pillW - 24, x + pillW + (w - pillW) / 2);
+      g.textBaseline = 'alphabetic';
+      y += NUM_ROW + NUM_GAP;
+    }
+  } else {
+    chips(g, labelsBottom + 40);
+  }
+
+  centered(g, `Toutes mes options : ${prettyLink(p.link)}`, linkY, 30, 600, ACCENT);
+  centered(g, "L'argent arrive directement sur mon compte", cardBottom + 62, 30, 600, '#ffffff');
+  centered(g, 'Pas besoin de compte Teliyaa pour payer', cardBottom + 105, 26, 500, 'rgba(255,255,255,0.85)');
 
   return c.toDataURL('image/png');
 }
