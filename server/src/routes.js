@@ -93,7 +93,13 @@ export const routes = [
       const channel = pickChannel(body.channel);
       if (!channel) throw new HttpError(400, 'Ce moyen de recevoir le code n’est pas disponible.');
       await track(ctx, 'otp_request', { target: phone, meta: { channel } });
-      await requestCode(phone, ip, channel);
+      try {
+        await requestCode(phone, ip, channel);
+      } catch (e) {
+        // Refus anti-abus : visible dans le journal du back-office
+        if (e instanceof HttpError && e.status === 429) await track(ctx, 'otp_blocked', { target: phone, meta: { step: 'code', reason: e.message } });
+        throw e;
+      }
       return { ok: true, channel };
     }
   },
@@ -113,12 +119,13 @@ export const routes = [
       verifyByIp(`verify:${ip}`);
       const phone = requirePhone(body.phone);
       try {
-        const { token, user } = await verifyCode(phone, body.code);
+        const { token, user } = await verifyCode(phone, body.code, ip);
         if (user.is_new) await track(ctx, 'signup', { userId: user.id, target: phone });
         await track(ctx, 'login', { userId: user.id });
         return { token, user };
       } catch (e) {
         if (e instanceof HttpError && e.status === 400) await track(ctx, 'otp_fail', { target: phone });
+        if (e instanceof HttpError && e.status === 429) await track(ctx, 'otp_blocked', { target: phone, meta: { step: 'verify', reason: e.message } });
         throw e;
       }
     }

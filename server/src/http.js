@@ -43,6 +43,23 @@ export function sendJson(res, status, data, headers = {}) {
   res.end(body);
 }
 
+/**
+ * Réseau d'une adresse IP : /24 en IPv4 (185.228.3.92 → 185.228.3.0/24), /64 en IPv6.
+ * Un attaquant change souvent d'adresse à l'intérieur du même bloc : on compte alors par réseau.
+ */
+export function subnetOf(ip) {
+  const s = String(ip ?? '').trim().replace(/^::ffff:/i, '');
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(s)) return `${s.split('.').slice(0, 3).join('.')}.0/24`;
+  if (s.includes(':')) {
+    const [head, tail] = s.toLowerCase().split('::');
+    const h = head ? head.split(':') : [];
+    const t = tail ? tail.split(':') : [];
+    const groups = tail === undefined ? h : [...h, ...Array(Math.max(8 - h.length - t.length, 0)).fill('0'), ...t];
+    return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '') || '0').join(':')}::/64`;
+  }
+  return s || 'inconnue';
+}
+
 /** Limiteur en mémoire (suffisant pour un seul serveur). */
 export function rateLimiter({ max, windowMs }) {
   const hits = new Map();

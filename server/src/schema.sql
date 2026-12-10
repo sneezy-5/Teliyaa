@@ -27,6 +27,22 @@ create table if not exists otp_sends (
   created_at timestamptz not null default now()
 );
 create index if not exists otp_sends_phone_idx on otp_sends (phone, created_at desc);
+-- Réseau de l'adresse (/24 ou /64) : un attaquant change d'IP dans le même bloc
+alter table otp_sends add column if not exists subnet text;
+create index if not exists otp_sends_ip_idx on otp_sends (ip, created_at desc);
+create index if not exists otp_sends_subnet_idx on otp_sends (subnet, created_at desc);
+
+-- Codes faux (anti-devinette) : compte par numéro, IP et réseau, même quand un nouveau code est demandé
+create table if not exists otp_fails (
+  id bigint generated always as identity primary key,
+  phone text not null,
+  ip text not null,
+  subnet text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists otp_fails_phone_idx on otp_fails (phone, created_at desc);
+create index if not exists otp_fails_ip_idx on otp_fails (ip, created_at desc);
+create index if not exists otp_fails_subnet_idx on otp_fails (subnet, created_at desc);
 
 -- Sessions : le jeton n'est jamais stocké en clair, seulement son empreinte
 create table if not exists sessions (

@@ -31,8 +31,7 @@ export const config = {
   /** Numéros (E.164) qui ont accès au back-office, séparés par des virgules. Vide = personne. */
   adminPhones: list(env.ADMIN_PHONES),
   /** Origines autorisées à appeler l'API depuis une autre adresse (app mobile Capacitor, dev) */
-  corsOrigins: list(env.CORS_ORIGINS || 'capacitor://localhost,https://localhost,http://localhost,http://localhost:5173'),
-  sms: {
+  corsOrigins: list(env.CORS_ORIGINS || 'capacitor://localhost,https://localhost,http://localhost,http://localhost:5173'),  sms: {
     /**
      * Envoi du code de connexion :
      * whatsapp (Poolchat) · http (passerelle SMS à toi) · console (code dans les logs, pour tester)

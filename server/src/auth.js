@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { config } from './config.js';
 import { pool, tx } from './db.js';
-import { HttpError } from './http.js';
+import { HttpError, subnetOf } from './http.js';
 import { RESET_WINDOW_SQL } from './pin.js';
 import { sendCode } from './sms.js';
 
@@ -35,9 +35,52 @@ async function refuseIfBlocked(phone) {
   if (rows[0]) throw new HttpError(403, BLOCKED_MESSAGE);
 }
 
+/**
+ * Anti-devinette des codes. Les codes faux sont comptés par numéro, par IP et par réseau (/24),
+ * et ce compte ne repart PAS à zéro quand un nouveau code est demandé.
+ * Au-delà des seuils, même le bon code est refusé jusqu'à la fin de l'attente.
+ * Seuils à ajuster à l'usage (beaucoup de clients mobiles partagent la même IP chez l'opérateur).
+ */
+export const GUARD = {
+  failsPerPhoneHour: 10,
+  failsPerPhoneDay: 20,
+  failsPerIpHour: 20,
+  failsPerSubnetHour: 40,
+  /** Numéros différents pour lesquels une même IP / un même réseau peut demander un code en 1 h */
+  phonesPerIpHour: 8,
+  phonesPerSubnetHour: 15
+};
+
+async function refuseIfGuessing(phone, ip) {
+  const { rows } = await pool.query(
+    `select count(*) filter (where phone = $1 and created_at > now() - interval '1 hour')::int as phone_hour,
+            count(*) filter (where phone = $1)::int as phone_day,
+            count(*) filter (where ip = $2 and created_at > now() - interval '1 hour')::int as ip_hour,
+            count(*) filter (where subnet = $3 and created_at > now() - interval '1 hour')::int as subnet_hour
+       from otp_fails
+      where created_at > now() - interval '1 day' and (phone = $1 or ip = $2 or subnet = $3)`,
+    [phone, ip, subnetOf(ip)]
+  );
+  const f = rows[0];
+  if (f.ip_hour >= GUARD.failsPerIpHour || f.subnet_hour >= GUARD.failsPerSubnetHour) {
+    throw new HttpError(429, 'Trop de codes faux depuis ce réseau. Réessaie dans une heure.');
+  }
+  // Admin : pas de blocage par numéro (sinon n'importe qui pourrait l'empêcher de se connecter) ;
+  // les limites par IP/réseau ci-dessus et le code PIN le protègent.
+  if (config.adminPhones.includes(phone)) return;
+  if (f.phone_day >= GUARD.failsPerPhoneDay) throw new HttpError(429, 'Trop de codes faux pour ce numéro. Réessaie demain.');
+  if (f.phone_hour >= GUARD.failsPerPhoneHour) throw new HttpError(429, 'Trop de codes faux pour ce numéro. Réessaie dans une heure.');
+}
+
+async function recordFail(phone, ip) {
+  await pool.query(`insert into otp_fails (phone, ip, subnet) values ($1, $2, $3)`, [phone, ip, subnetOf(ip)]);
+}
+
 export async function requestCode(phone, ip, channel) {
   await refuseIfBlocked(phone);
   if (isReview(phone)) return;
+  // Numéro ou réseau en train d'être attaqué : on n'envoie rien (et on ne paie pas le message)
+  await refuseIfGuessing(phone, ip);
   // Limites par numéro, par paliers (on attend 15 min ou 1 h plutôt qu'une journée) :
   // 5 codes / 15 min, 10 / heure, 30 / jour.
   // Admin (ADMIN_PHONES) : seulement 5 / 15 min, pour ne jamais être bloqué dehors
@@ -54,6 +97,21 @@ export async function requestCode(phone, ip, channel) {
   if (!admin && rows[0].hour >= 10) throw new HttpError(429, 'Trop de codes demandés. Réessaie dans une heure.');
   if (!admin && rows[0].today >= 30) throw new HttpError(429, 'Trop de codes demandés aujourd’hui. Réessaie demain.');
 
+  // Une même IP (ou un même réseau) qui demande des codes pour beaucoup de numéros : balayage de numéros
+  if (!admin) {
+    const subnet = subnetOf(ip);
+    const { rows: spread } = await pool.query(
+      `select count(distinct phone) filter (where ip = $2)::int as ip_phones,
+              count(distinct phone) filter (where subnet = $3)::int as subnet_phones
+         from otp_sends
+        where created_at > now() - interval '1 hour' and phone <> $1 and (ip = $2 or subnet = $3)`,
+      [phone, ip, subnet]
+    );
+    if (spread[0].ip_phones >= GUARD.phonesPerIpHour || spread[0].subnet_phones >= GUARD.phonesPerSubnetHour) {
+      throw new HttpError(429, 'Trop de numéros différents depuis ce réseau. Réessaie dans une heure.');
+    }
+  }
+
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
   await pool.query(
     `insert into otp_codes (phone, code_hash, attempts, expires_at)
@@ -62,7 +120,7 @@ export async function requestCode(phone, ip, channel) {
        expires_at = excluded.expires_at, created_at = now()`,
     [phone, codeHash(phone, code), CODE_TTL_MIN]
   );
-  await pool.query(`insert into otp_sends (phone, ip) values ($1, $2)`, [phone, ip]);
+  await pool.query(`insert into otp_sends (phone, ip, subnet) values ($1, $2, $3)`, [phone, ip, subnetOf(ip)]);
 
   try {
     await sendCode(phone, code, channel);
@@ -73,18 +131,27 @@ export async function requestCode(phone, ip, channel) {
   }
 }
 
-export async function verifyCode(phone, code) {
+export async function verifyCode(phone, code, ip = 'inconnue') {
   if (!/^\d{6}$/.test(String(code ?? ''))) throw new HttpError(400, 'Le code a 6 chiffres.');
+  // Avant de regarder le code : trop de codes faux = refus, même si celui-ci est bon
+  await refuseIfGuessing(phone, ip);
 
   if (isReview(phone)) {
+    // Le code de test est fixe : sans le compteur ci-dessus, on pourrait le deviner
     const ok = timingSafeEqual(Buffer.from(String(code)), Buffer.from(REVIEW_CODE));
-    if (!ok) throw new HttpError(400, 'Code incorrect.');
+    if (!ok) {
+      await recordFail(phone, ip);
+      throw new HttpError(400, 'Code incorrect.');
+    }
     return openSession(phone);
   }
 
   const { rows } = await pool.query(`select code_hash, attempts, expires_at > now() as valid from otp_codes where phone = $1`, [phone]);
   const row = rows[0];
-  if (!row || !row.valid) throw new HttpError(400, 'Code incorrect ou expiré. Demande un nouveau code.');
+  if (!row || !row.valid) {
+    await recordFail(phone, ip);
+    throw new HttpError(400, 'Code incorrect ou expiré. Demande un nouveau code.');
+  }
   if (row.attempts >= MAX_ATTEMPTS) {
     await pool.query(`delete from otp_codes where phone = $1`, [phone]);
     throw new HttpError(429, 'Trop d’essais. Demande un nouveau code.');
@@ -94,6 +161,7 @@ export async function verifyCode(phone, code) {
   const given = Buffer.from(codeHash(phone, String(code)), 'hex');
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) {
     await pool.query(`update otp_codes set attempts = attempts + 1 where phone = $1`, [phone]);
+    await recordFail(phone, ip);
     throw new HttpError(400, 'Code incorrect.');
   }
 

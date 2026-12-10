@@ -40,6 +40,7 @@ export async function tx(fn) {
 export async function cleanup() {
   await pool.query(`delete from otp_codes where expires_at < now()`);
   await pool.query(`delete from otp_sends where created_at < now() - interval '2 days'`);
+  await pool.query(`delete from otp_fails where created_at < now() - interval '2 days'`);
   await pool.query(`delete from sessions where expires_at < now()`);
   await pool.query(`delete from contact_lookups where created_at < now() - interval '2 days'`);
   // Accès au profil (personnes choisies, liens secrets) arrivés à leur fin
